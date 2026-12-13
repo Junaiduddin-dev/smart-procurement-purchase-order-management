@@ -35,23 +35,15 @@ public class AuthController {
                     "Username already exists");
         }
 
+        // Public sign-up always creates a new EMPLOYEE account
+        user.setUserId(null);
+        user.setRole("EMPLOYEE");
+
         user.setPassword(
                 passwordEncoder.encode(
                         user.getPassword()
                 )
         );
-
-        if (user.getRole() == null ||
-                user.getRole().isBlank()) {
-
-            user.setRole("EMPLOYEE");
-
-        } else {
-
-            user.setRole(
-                    user.getRole().toUpperCase()
-            );
-        }
 
         return userRepository.save(user);
     }

@@ -1,5 +1,7 @@
 package com.example.demo.service;
 
+import org.springframework.http.HttpStatus;
+import org.springframework.web.server.ResponseStatusException;
 import com.example.demo.entity.Requisition;
 import com.example.demo.entity.RequisitionStatus;
 import com.example.demo.entity.User;
@@ -46,7 +48,8 @@ public class RequisitionService {
 
         return repository.findById(requisitionId)
                 .orElseThrow(() ->
-                        new RuntimeException(
+                        new ResponseStatusException(
+                                HttpStatus.NOT_FOUND,
                                 "Requisition not found"
                         )
                 );
@@ -57,7 +60,20 @@ public class RequisitionService {
     // ==========================================
 
     public Requisition createRequisition(
-            Requisition requisition) {
+            Requisition requisition,
+            String username) {
+
+        if (requisition.getQuantity() == null ||
+                requisition.getQuantity() <= 0) {
+
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Quantity must be greater than zero");
+        }
+
+        // Always a new record, owned by the logged-in user
+        requisition.setRequisitionId(null);
+        requisition.setUser(currentUser(username));
 
         requisition.setStatus(
                 RequisitionStatus.DRAFT
@@ -99,15 +115,23 @@ public class RequisitionService {
     // ==========================================
 
     public Requisition submitRequisition(
-            Integer requisitionId) {
+            Integer requisitionId,
+            String username) {
 
-        Requisition requisition =
-                repository.findById(requisitionId)
-                        .orElseThrow(() ->
-                                new RuntimeException(
-                                        "Requisition not found"
-                                )
-                        );
+        Requisition requisition = getRequisitionById(requisitionId);
+
+        if (requisition.getUser() == null ||
+                !username.equals(requisition.getUser().getUserName())) {
+
+            throw forbidden("Only the requester can submit this requisition");
+        }
+
+        if (requisition.getStatus() != RequisitionStatus.DRAFT) {
+
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "Only a DRAFT requisition can be submitted");
+        }
 
         requisition.setStatus(
                 RequisitionStatus.PENDING_LEVEL_1
@@ -146,23 +170,17 @@ public class RequisitionService {
 
     public Requisition approveRequisition(
             Integer requisitionId,
-            Integer userId) {
+            Integer userId,
+            String username) {
 
-        Requisition requisition =
-                repository.findById(requisitionId)
-                        .orElseThrow(() ->
-                                new RuntimeException(
-                                        "Requisition not found"
-                                )
-                        );
+        Requisition requisition = getRequisitionById(requisitionId);
 
-        User approvingUser =
-                userRepository.findById(userId)
-                        .orElseThrow(() ->
-                                new RuntimeException(
-                                        "Approving user not found"
-                                )
-                        );
+        User approvingUser = currentUser(username);
+
+        if (!approvingUser.getUserId().equals(userId)) {
+
+            throw forbidden("You can only approve as yourself");
+        }
 
         // ==========================================
         // GET CURRENT STATUS
@@ -171,109 +189,14 @@ public class RequisitionService {
         RequisitionStatus currentStatus =
                 requisition.getStatus();
 
-        // ==========================================
-        // LEVEL 1 - MANAGER APPROVAL
-        // ==========================================
+        checkApprover(requisition, approvingUser);
 
-        if (currentStatus ==
-                RequisitionStatus.PENDING_LEVEL_1) {
-
-            if (!"MANAGER".equalsIgnoreCase(
-                    approvingUser.getRole())) {
-
-                throw new RuntimeException(
-                        "Only a MANAGER can approve Level 1"
-                );
-            }
-
-            if (requisition.getDepartment() == null ||
-                    approvingUser.getDepartment() == null) {
-
-                throw new RuntimeException(
-                        "Department information is missing"
-                );
-            }
-
-            if (!requisition.getDepartment()
-                    .getDepartmentId()
-                    .equals(
-                            approvingUser.getDepartment()
-                                    .getDepartmentId()
-                    )) {
-
-                throw new RuntimeException(
-                        "Manager must belong to the requisition department"
-                );
-            }
-
-            String managerName =
-                    requisition.getDepartment()
-                            .getManagerOfDepartment();
-
-            if (managerName == null ||
-                    !managerName.equalsIgnoreCase(
-                            approvingUser.getUserName()
-                    )) {
-
-                throw new RuntimeException(
-                        "Only the department manager can approve Level 1"
-                );
-            }
-
-            requisition.setStatus(
-                    RequisitionStatus.PENDING_LEVEL_2
-            );
-        }
-
-        // ==========================================
-        // LEVEL 2 - FINANCE APPROVAL
-        // ==========================================
-
-        else if (currentStatus ==
-                RequisitionStatus.PENDING_LEVEL_2) {
-
-            if (!"FINANCE".equalsIgnoreCase(
-                    approvingUser.getRole())) {
-
-                throw new RuntimeException(
-                        "Only FINANCE can approve Level 2"
-                );
-            }
-
-            requisition.setStatus(
-                    RequisitionStatus.PENDING_LEVEL_3
-            );
-        }
-
-        // ==========================================
-        // LEVEL 3 - PROCUREMENT HEAD APPROVAL
-        // ==========================================
-
-        else if (currentStatus ==
-                RequisitionStatus.PENDING_LEVEL_3) {
-
-            if (!"PROCUREMENT_HEAD".equalsIgnoreCase(
-                    approvingUser.getRole())) {
-
-                throw new RuntimeException(
-                        "Only PROCUREMENT_HEAD can approve Level 3"
-                );
-            }
-
-            requisition.setStatus(
-                    RequisitionStatus.APPROVED
-            );
-        }
-
-        // ==========================================
-        // INVALID STATUS
-        // ==========================================
-
-        else {
-
-            throw new RuntimeException(
-                    "Requisition is not waiting for approval"
-            );
+        if (currentStatus == RequisitionStatus.PENDING_LEVEL_1) {
+            requisition.setStatus(RequisitionStatus.PENDING_LEVEL_2);
+        } else if (currentStatus == RequisitionStatus.PENDING_LEVEL_2) {
+            requisition.setStatus(RequisitionStatus.PENDING_LEVEL_3);
+        } else {
+            requisition.setStatus(RequisitionStatus.APPROVED);
         }
 
         requisition.setUpdatedDate(
@@ -320,15 +243,13 @@ public class RequisitionService {
     // ==========================================
 
     public Requisition rejectRequisition(
-            Integer requisitionId) {
+            Integer requisitionId,
+            String username) {
 
-        Requisition requisition =
-                repository.findById(requisitionId)
-                        .orElseThrow(() ->
-                                new RuntimeException(
-                                        "Requisition not found"
-                                )
-                        );
+        Requisition requisition = getRequisitionById(requisitionId);
+
+        // Only the approver for the current level can reject
+        checkApprover(requisition, currentUser(username));
 
         requisition.setStatus(
                 RequisitionStatus.REJECTED
@@ -341,14 +262,7 @@ public class RequisitionService {
         Requisition savedRequisition =
                 repository.save(requisition);
 
-        String performedBy = "SYSTEM";
-
-        if (savedRequisition.getUser() != null &&
-                savedRequisition.getUser().getUserName() != null) {
-
-            performedBy =
-                    savedRequisition.getUser().getUserName();
-        }
+        String performedBy = username;
 
         // ==========================================
         // AUDIT REJECTION
@@ -373,5 +287,56 @@ public class RequisitionService {
         );
 
         return savedRequisition;
+    }
+
+    // ==========================================
+    // HELPERS
+    // ==========================================
+
+    private User currentUser(String username) {
+        return userRepository.findByUserName(username)
+                .orElseThrow(() -> forbidden("User not found"));
+    }
+
+    private ResponseStatusException forbidden(String message) {
+        return new ResponseStatusException(HttpStatus.FORBIDDEN, message);
+    }
+
+    // Is this user the approver for the requisition's current level?
+    private void checkApprover(Requisition requisition, User user) {
+
+        RequisitionStatus status = requisition.getStatus();
+
+        if (status == RequisitionStatus.PENDING_LEVEL_1) {
+
+            if (!"MANAGER".equalsIgnoreCase(user.getRole()) ||
+                    requisition.getDepartment() == null ||
+                    user.getDepartment() == null ||
+                    !requisition.getDepartment().getDepartmentId()
+                            .equals(user.getDepartment().getDepartmentId()) ||
+                    !user.getUserName().equalsIgnoreCase(
+                            requisition.getDepartment().getManagerOfDepartment())) {
+
+                throw forbidden("Only the department manager can act at Level 1");
+            }
+
+        } else if (status == RequisitionStatus.PENDING_LEVEL_2) {
+
+            if (!"FINANCE".equalsIgnoreCase(user.getRole())) {
+                throw forbidden("Only FINANCE can act at Level 2");
+            }
+
+        } else if (status == RequisitionStatus.PENDING_LEVEL_3) {
+
+            if (!"PROCUREMENT_HEAD".equalsIgnoreCase(user.getRole())) {
+                throw forbidden("Only PROCUREMENT_HEAD can act at Level 3");
+            }
+
+        } else {
+
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "Requisition is not waiting for approval");
+        }
     }
 }
