@@ -1,5 +1,5 @@
 @@ -1,839 +1 @@
-# Development of Smart Procurement & Purchase Order Management System — Group 2
+# Development of Smart Procurement & Purchase Order Management System
 
 ## 📌 Project Overview
 
@@ -839,16 +839,6 @@ The project demonstrates an end-to-end Smart Procurement and Purchase Order Mana
 
 ---
 
-# 👥 Team
-
-## Group 2
-
-### Project Title
-
-**Development of Smart Procurement & Purchase Order Management System Group 2**
-
----
-
 ## 📄 Project Documentation
 
 The repository may also contain:
@@ -857,9 +847,3 @@ The repository may also contain:
 - Project Reports
 - Screenshots
 - Supporting Documentation
-
----
-
-## 📜 License
-
-This project was developed as part of an internship/project training program.
