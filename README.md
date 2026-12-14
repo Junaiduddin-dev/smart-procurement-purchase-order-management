@@ -84,7 +84,7 @@ PENDING_LEVEL_3
 | Level 2 | FINANCE | Financial approval |
 | Level 3 | PROCUREMENT_HEAD | Final procurement approval |
 
-The backend validates the user's role and applicable department rules before allowing an approval action.
+The backend identifies the approver from the login and validates the role and department rules before allowing an approval. Only the approver for the current level can reject. Only the requester can submit, and only a `DRAFT`.
 
 ---
 
@@ -168,6 +168,8 @@ The application uses **Spring Security** and **Role-Based Access Control (RBAC)*
 | Supplier Management | PROCUREMENT_HEAD, ADMIN |
 | Product Management | PROCUREMENT_HEAD, ADMIN |
 | Department Management | ADMIN, MANAGER |
+
+Public registration always creates an `EMPLOYEE` account.
 
 Passwords are configured as write-only in API responses so they are not returned in normal user JSON responses.
 
@@ -298,6 +300,13 @@ Requester Email
 
 - Gmail SMTP
 
+## Testing & CI
+
+- REST Assured
+- JUnit
+- H2 in-memory database (tests only)
+- GitHub Actions
+
 ## Development Tools
 
 - IntelliJ IDEA
@@ -322,8 +331,7 @@ src/
     │       └── security/
     │
     └── resources/
-        ├── application.properties
-        └── application-example.properties
+        └── application.properties
 ```
 
 ### Backend Layers
@@ -374,7 +382,8 @@ smart-procurement-purchase-order-management/
 ## Authentication
 
 ```text
-GET /auth/me
+GET  /auth/login
+GET  /auth/me
 POST /auth/register
 ```
 
@@ -398,8 +407,8 @@ PUT  /requisitions/{id}/reject
 GET  /purchase-orders
 POST /purchase-orders/generate
 PUT  /purchase-orders/{id}/send
-PUT  /purchase-orders/{id}/start-shipment
-PUT  /purchase-orders/{id}/deliver
+PUT  /purchase-orders/{id}/shipment?shipmentStatus=IN_PROGRESS
+PUT  /purchase-orders/{id}/shipment?shipmentStatus=DELIVERED
 PUT  /purchase-orders/{id}/close
 ```
 
@@ -668,6 +677,23 @@ Role-based endpoint restrictions were implemented using Spring Security.
 
 ---
 
+# ✅ Automated API Tests
+
+15 REST Assured tests cover login, role-based access, registration and the three-level approval workflow. They use an in-memory database and a mocked email service, so MySQL and Gmail are not needed.
+
+```bash
+./mvnw test          # macOS / Linux
+.\mvnw.cmd test      # Windows
+```
+
+GitHub Actions runs the tests on every push and pull request.
+
+[![API tests](https://github.com/Junaiduddin-dev/smart-procurement-purchase-order-management/actions/workflows/api-tests.yml/badge.svg)](https://github.com/Junaiduddin-dev/smart-procurement-purchase-order-management/actions/workflows/api-tests.yml)
+
+Test cases and fixed defects are listed in [TESTING.md](TESTING.md).
+
+---
+
 # 🔐 Environment Configuration
 
 Sensitive credentials should **never be committed to GitHub**.
@@ -690,8 +716,6 @@ spring.mail.properties.mail.smtp.auth=true
 spring.mail.properties.mail.smtp.starttls.enable=true
 spring.mail.properties.mail.smtp.starttls.required=true
 ```
-
-An example configuration file is provided separately for setup reference.
 
 ---
 
@@ -785,9 +809,9 @@ Possible future improvements include:
 - Email templates and notification preferences
 - Advanced analytics and forecasting
 - Cloud deployment
-- Automated CI/CD pipeline
+- Automated deployment
 - Database migration management
-- Automated unit and integration testing
+- API tests for purchase orders, shipment and analytics
 
 ---
 
@@ -811,6 +835,7 @@ The project demonstrates an end-to-end Smart Procurement and Purchase Order Mana
 - ✅ Role-Based Access Control
 - ✅ Administrative user management
 - ✅ Email notification integration
+- ✅ Automated API tests with GitHub Actions
 
 ---
 
